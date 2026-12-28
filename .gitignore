@@ -1,0 +1,18 @@
+# Local inventory & secrets
+inventory.ini
+*.env
+.env
+vault_pass*
+*.pem
+*.key
+
+# Ansible artifacts
+*.retry
+*.log
+*.bak
+.ansible/
+
+# OS / editor clutter
+.DS_Store
+.vscode/
+.idea/

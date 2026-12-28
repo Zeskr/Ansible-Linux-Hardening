@@ -1,80 +1,90 @@
 ---
-- name: Enterprise Linux Server Hardening Baseline
+- name: Linux Server Hardening Baseline (Ubuntu/Debian)
   hosts: all
-  become: yes
+  become: true
+
+  vars:
+    ssh_port: 2222
+    disable_ipv6: true
+
+  handlers:
+    - name: Restart SSH
+      ansible.builtin.systemd:
+        name: ssh
+        state: restarted
+        enabled: true
+
   tasks:
-    - name: Update and upgrade system packages
-      apt:
-        upgrade: yes
-        update_cache: yes
+    - name: Update apt cache and upgrade installed packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
         cache_valid_time: 86400
 
-    - name: Configure UFW default deny incoming
-      ufw:
+    - name: Install ufw if not present
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+
+    - name: Allow SSH on configured port before enabling UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ ssh_port | string }}"
+        proto: tcp
+
+    - name: Set UFW default deny incoming
+      community.general.ufw:
         default: deny
         direction: incoming
 
-    - name: Configure UFW default allow outgoing
-      ufw:
+    - name: Set UFW default allow outgoing
+      community.general.ufw:
         default: allow
         direction: outgoing
 
-    - name: Allow SSH on custom port 2222
-      ufw:
-        rule: allow
-        port: '2222'
-        proto: tcp
-
-    - name: Enable UFW firewall on system startup
-      ufw:
+    - name: Enable UFW firewall
+      community.general.ufw:
         state: enabled
 
-    - name: Backup existing sshd_config
-      copy:
+    - name: Back up original sshd_config once
+      ansible.builtin.copy:
         src: /etc/ssh/sshd_config
         dest: /etc/ssh/sshd_config.bak
-        remote_src: yes
+        remote_src: true
+        force: false
+        mode: "0600"
 
-    - name: Configure SSH daemon to listen on port 2222
-      lineinfile:
+    - name: Configure SSH daemon port with syntax validation
+      ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
-        regexp: '^#?Port 22'
-        line: 'Port 2222'
+        regexp: '^\s*#?\s*Port\s+'
+        line: "Port {{ ssh_port }}"
         state: present
+        validate: "/usr/sbin/sshd -t -f %s"
+      notify: Restart SSH
 
-    - name: Disable systemd ssh.socket to enforce custom port config
-      systemd:
-        name: ssh.socket
-        state: stopped
-        enabled: no
-      ignore_errors: yes
-
-    - name: Enable and restart standard SSH service
-      systemd:
-        name: ssh
-        state: restarted
-        enabled: yes
-
-    - name: Harden kernel network parameters (Enable TCP Syncookies)
-      sysctl:
+    - name: Enable TCP syncookies
+      ansible.posix.sysctl:
         name: net.ipv4.tcp_syncookies
-        value: '1'
+        value: "1"
         state: present
-        sysctl_set: yes
-        reload: yes
+        sysctl_set: true
+        reload: true
 
-    - name: Disable IPv6 (all interfaces)
-      sysctl:
+    - name: Disable IPv6 on all interfaces (optional)
+      ansible.posix.sysctl:
         name: net.ipv6.conf.all.disable_ipv6
-        value: '1'
+        value: "1"
         state: present
-        sysctl_set: yes
-        reload: yes
+        sysctl_set: true
+        reload: true
+      when: disable_ipv6 | bool
 
-    - name: Disable IPv6 (default interfaces)
-      sysctl:
+    - name: Disable IPv6 on default interfaces (optional)
+      ansible.posix.sysctl:
         name: net.ipv6.conf.default.disable_ipv6
-        value: '1'
+        value: "1"
         state: present
-        sysctl_set: yes
-        reload: yes
+        sysctl_set: true
+        reload: true
+      when: disable_ipv6 | bool

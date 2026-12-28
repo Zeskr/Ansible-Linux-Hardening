@@ -1,0 +1,51 @@
+---
+name: Ansible CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  lint-and-syntax:
+    name: Secret Scan, Lint & Syntax Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible & linters
+        run: pip install ansible-core yamllint ansible-lint
+
+      - name: Install required collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Run yamllint
+        run: |
+          yamllint hardening.yaml requirements.yml \
+            .github/workflows/ansible-ci.yml
+
+      - name: Run ansible-playbook syntax check
+        run: ansible-playbook --syntax-check -i "localhost," hardening.yaml
+
+      - name: Run ansible-lint
+        run: ansible-lint hardening.yaml
